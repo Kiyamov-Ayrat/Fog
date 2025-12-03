@@ -1,47 +1,35 @@
+# visualization.py
 import matplotlib.pyplot as plt
+from config import RADIUS_ZONE
 
+def plot(data):
+    fig, ax = plt.subplots(figsize=(12, 10))
 
-def plot_microdistrict(data):
-    fig, ax = plt.subplots(1, 1, figsize=(12, 10))
-
-    # Зоны обслуживания
+    # Зоны
     for sw in data["switches"]:
-        circle = plt.Circle(sw["pos"], 50, color='blue', alpha=0.1, label="Зона 50 м")
+        circle = plt.Circle(sw["pos"], RADIUS_ZONE, color='lightblue', alpha=0.2)
         ax.add_patch(circle)
 
-    # Объекты
-    ax.scatter(data["sensors"][:, 0], data["sensors"][:, 1],
-               c='green', s=15, label='Датчики', alpha=0.7)
-    ax.scatter(data["users"][:, 0], data["users"][:, 1],
-               c='gray', s=10, label='Пользователи', alpha=0.6)
+    ax.scatter(data["sensors"][:,0], data["sensors"][:,1], c='green', s=20, label='Датчики')
+    ax.scatter(data["users"][:,0], data["users"][:,1], c='gray', s=15, alpha=0.6, label='Пользователи')
 
-    # Коммутаторы
-    sw_x = [s["pos"][0] for s in data["switches"]]
-    sw_y = [s["pos"][1] for s in data["switches"]]
-    ax.scatter(sw_x, sw_y, c='red', s=200, marker='s', label='Коммутаторы', edgecolors='black')
-    for s in data["switches"]:
-        ax.text(s["pos"][0] + 10, s["pos"][1] + 10, f'S{s["id"]}\n{s["load_gb"]} ГБ',
-                fontsize=9, weight='bold')
+    for sw in data["switches"]:
+        ax.scatter(*sw["pos"], c='red', s=300, marker='s', edgecolors='black')
+        ax.text(sw["pos"][0]+3, sw["pos"][1]+3, f'S{sw["id"]}\n{sw["load_gb"]} ГБ', fontsize=10, weight='bold')
 
-    # Fog-устройства
-    fog_x = [f["pos"][0] for f in data["fog_devices"]]
-    fog_y = [f["pos"][1] for f in data["fog_devices"]]
-    ax.scatter(fog_x, fog_y, c='orange', s=250, marker='D', label='Fog-устройства', edgecolors='black')
-    for f in data["fog_devices"]:
-        ax.text(f["pos"][0] + 10, f["pos"][1], f'F{f["id"]}\n{f["storage_initial"]} ГБ',
-                fontsize=9, weight='bold')
+    for f in data["fogs"]:
+        ax.scatter(*f["pos"], c='orange', s=400, marker='D', edgecolors='black')
+        ax.text(f["pos"][0]+3, f["pos"][1]+3, f'F{f["id"]}\n{f["storage"]} ГБ', fontsize=9)
 
-    # Маршрутизатор
-    ax.scatter(data["router_pos"][0], data["router_pos"][1], c='purple', s=400,
-               marker='*', label='Маршрутизатор', edgecolors='black')
+    ax.scatter(*data["router"], c='purple', s=600, marker='*', edgecolors='black')
+    ax.text(data["router"][0]+5, data["router"][1]+5, 'Маршрутизатор', fontsize=12, weight='bold')
 
-    ax.set_xlim(0, data["area_side"])
-    ax.set_ylim(0, data["area_side"])
+    ax.set_xlim(0, data["side"])
+    ax.set_ylim(0, data["side"])
     ax.set_aspect('equal')
-    ax.set_title("Микрорайон: размещение коммутаторов и Fog-устройств\n(запуск с seed=42)", fontsize=14)
+    ax.set_title("Микрорайон: Fog-вычисления (seed=42)", fontsize=16)
     ax.legend(loc='upper left')
     ax.grid(True, alpha=0.3)
-
     plt.tight_layout()
-    plt.savefig("results/microdistrict.png", dpi=200)
+    plt.savefig("microdistrict.png", dpi=300)
     plt.show()

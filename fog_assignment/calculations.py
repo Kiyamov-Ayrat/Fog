@@ -1,70 +1,45 @@
-# calculations.py — ФИНАЛЬНАЯ РАБОЧАЯ ВЕРСИЯ (корректные задержки ~0.01–0.2 с)
+# calculations.py
 import numpy as np
 from config import *
 
-# Константы
-REQUEST_SIZE_BITS = 1500 * 8         # 12000 бит (запрос)
-RESPONSE_SIZE_BITS = 50 * 1024 * 1024 * 8  # 50 МБ (ответ)
-NCYC_PER_BIT = 800                   # циклов на бит
-OPTICAL_CAPACITY_BPS = 1_000_000_000 # 1 Гбит/с
-
-def distance(a, b):
-    """Расстояние между точками"""
+def dist(a, b):
     return np.linalg.norm(np.array(a) - np.array(b))
 
-def shannon_capacity(dist_m, bw_mhz=BANDWIDTH, p_tx=P_TX, noise=NOISE_POWER, h0=H0):
-    """Пропускная способность по Шеннону-Хартли (бит/с)"""
-    if dist_m < 1: dist_m = 1
-    h = h0 / (dist_m ** 2)  # затухание сигнала
-    snr = (p_tx * h) / noise  # отношение сигнал/шум
-    capacity = bw_mhz * 1e6 * np.log2(1 + snr)  # C = B * log2(1 + SNR)
-    return max(capacity, 1e6)  # минимум 1 Мбит/с для стабильности
+def capacity(d):
+    if d < 1: d = 1
+    h = H0 / (d * d)
+    snr = P_TX_W * h / NOISE_W
+    return BANDWIDTH_MHZ * 1e6 * np.log2(1 + snr)
 
-def propagation_delay(dist_m, medium='wireless'):
-    """Задержка распространения"""
-    coeff = PROP_COEFF_OPTIC if medium == 'optic' else PROP_COEFF_WIRELESS
-    return max(dist_m, 0.1) / (coeff * C_LIGHT)
+def delay(sw, fog, router):
+    d1 = dist(sw["pos"], router)
+    d2 = dist(fog["pos"], router)
+    d3 = dist(sw["pos"], fog["pos"])
 
-def total_delay(switch, fog, router_pos):
-    """Полная задержка (запрос + ответ) в секундах"""
-    d_switch_router = distance(switch["pos"], router_pos)
-    d_fog_router = distance(fog["pos"], router_pos)
-    d_switch_fog = distance(switch["pos"], fog["pos"])
+    c = capacity(d3)
+    tx = (REQUEST_BITS + RESPONSE_BITS) / c
+    tx_optic = (REQUEST_BITS + RESPONSE_BITS) / OPTICAL_BPS
+    prop_optic = 2 * (d1 + d2) / (PROP_OPTIC * C_LIGHT)
+    prop_wireless = 2 * d3 / (PROP_WIRELESS * C_LIGHT)
+    proc = RESPONSE_BITS * NCYC_PER_BIT / (fog["proc_ghz"] * 1e9)
+    return tx + tx_optic + prop_optic + prop_wireless + proc
 
-    # Пропускная способность беспроводного канала
-    cap_wireless = shannon_capacity(d_switch_fog)
+def assign_fogs(switches, fogs, router):
+    switches = sorted(switches, key=lambda x: x["load_gb"], reverse=True)
+    result = []
 
-    # Задержки передачи
-    tx_request = REQUEST_SIZE_BITS / cap_wireless
-    tx_response = RESPONSE_SIZE_BITS / cap_wireless
-    tx_optic = (REQUEST_SIZE_BITS + RESPONSE_SIZE_BITS) / OPTICAL_CAPACITY_BPS
-
-    # Задержки распространения (туда и обратно)
-    prop_optic = 2 * (propagation_delay(d_switch_router, 'optic') +
-                      propagation_delay(d_fog_router, 'optic'))
-    prop_wireless = 2 * propagation_delay(d_switch_fog, 'wireless')
-
-    # Задержка обработки (только для ответа 50 МБ)
-    processing = (RESPONSE_SIZE_BITS * NCYC_PER_BIT) / (fog["proc_ghz"] * 1e9)
-
-    total = tx_request + tx_response + tx_optic + prop_optic + prop_wireless + processing
-    return total
-
-def assign_fog_devices(switches, fog_devices, router_pos):
-    """Назначение Fog по минимальной задержке"""
-    switches_sorted = sorted(switches, key=lambda x: x["load_gb"], reverse=True)
-    assignments = []
-
-    for sw in switches_sorted:
-        best_fog = min(fog_devices, key=lambda f: total_delay(sw, f, router_pos))
-        delay = total_delay(sw, best_fog, router_pos)
-
-        assignments.append({
-            "switch_id": sw["id"],
-            "load_gb": round(sw["load_gb"], 3),
-            "fog_id": best_fog["id"],
-            "delay_sec": round(delay, 6),
-            "distance_m": round(distance(sw["pos"], best_fog["pos"]), 1)
+    for sw in switches:
+        candidates = [f for f in fogs if f["storage_left"] >= sw["load_gb"]]
+        if not candidates:
+            print(f"Нет места для S{sw['id']} ({sw['load_gb']} ГБ)")
+            continue
+        best = min(candidates, key=lambda f: delay(sw, f, router))
+        best["storage_left"] -= sw["load_gb"]
+        result.append({
+            "switch": sw["id"],
+            "load": sw["load_gb"],
+            "fog": best["id"],
+            "delay": round(delay(sw, best, router), 4),
+            "dist": round(dist(sw["pos"], best["pos"]), 1)
         })
-
-    return assignments
+    return result
